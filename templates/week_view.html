@@ -1,0 +1,117 @@
+{{define "week_view.html"}}
+<!-- Week View Partial Template -->
+<div class="schedule-container">
+    <h3 class="mb-3">Weekly Schedule</h3>
+    
+    <div class="schedule-grid">
+        <!-- Time headers -->
+        <div class="day-label">Day</div>
+        {{range .Hours}}
+        <div class="time-header" style="grid-column: span 6;">{{printf "%02d:00" .}}</div>
+        {{end}}
+        
+        <!-- Schedule rows for each day -->
+        {{range .Days}}
+        {{$day := .}}
+        {{$daySchedule := ""}}
+        {{if and $.Submission $.Submission.Schedule $.Submission.Schedule.ByDay}}
+            {{$daySchedule = index $.Submission.Schedule.ByDay $day}}
+        {{end}}
+        <div class="day-label">{{$day}}</div>
+        
+        {{/* Generate 60 cells for each day (10 hours * 6 cells per hour) */}}
+        {{range $hour := $.Hours}}
+            {{range $slot := (slice 0 1 2 3 4 5)}}
+                {{$minute := add (mul $hour 60) (mul $slot 10)}}
+                {{$isSelected := false}}
+                {{if and $daySchedule $daySchedule.Intervals}}
+                    {{range $daySchedule.Intervals}}
+                        {{if and (le .StartMin $minute) (gt .EndMin $minute)}}
+                            {{$isSelected = true}}
+                        {{end}}
+                    {{end}}
+                {{end}}
+                {{$isHourStart := eq $slot 0}}
+                {{$isReadOnly := false}}
+                {{if and $.Submission $.Submission.Status}}
+                    {{$isReadOnly = or (eq $.Submission.Status "Approved") (eq $.Submission.Status "Pending")}}
+                {{end}}
+                
+                <div 
+                    class="time-cell{{if $isSelected}} selected{{end}}{{if $isHourStart}} hour-start{{end}}{{if $isReadOnly}} read-only{{end}}"
+                    id="cell-{{$day}}-{{$minute}}"
+                    data-day="{{$day}}"
+                    data-minute="{{$minute}}"
+                    title="{{$day}} {{printf "%02d:%02d" (div $minute 60) (mod $minute 60)}}"
+                ></div>
+            {{end}}
+        {{end}}
+        {{end}}
+    </div>
+    
+    <div class="text-center mt-2" style="font-size: 0.8rem; color: #6c757d;">
+        Click and drag to select time slots. Each cell represents 10 minutes.
+        {{if and $.Submission $.Submission.Status (eq $.Submission.Status "Approved")}}
+            <br><strong>Schedule is approved and cannot be modified.</strong>
+        {{end}}
+    </div>
+</div>
+
+<div class="totals">
+    <h3>Schedule Totals</h3>
+    <div class="totals-grid">
+        {{range .Days}}
+        {{$day := .}}
+        {{$daySchedule := ""}}
+        {{$dayMinutes := 0}}
+        {{if and $.Submission $.Submission.Schedule $.Submission.Schedule.ByDay}}
+            {{$daySchedule = index $.Submission.Schedule.ByDay $day}}
+            {{if $daySchedule}}
+                {{$dayMinutes = $daySchedule.Minutes}}
+            {{end}}
+        {{end}}
+        <div class="total-item">
+            <div class="total-label">{{$day}}</div>
+            <div class="total-value">{{call $.FormatDuration $dayMinutes}}</div>
+        </div>
+        {{end}}
+        
+        <div class="total-item weekly">
+            <div class="total-label">Weekly Total</div>
+            <div class="total-value">
+                {{if and $.Submission $.Submission.Schedule}}
+                    {{call $.FormatDuration $.Submission.Schedule.TotalMinutes}}
+                {{else}}
+                    0h
+                {{end}}
+            </div>
+        </div>
+    </div>
+    
+    {{if and $.Submission $.Submission.Schedule (gt $.Submission.Schedule.TotalMinutes 0)}}
+    <div class="mt-3" style="font-size: 0.9rem; color: #6c757d;">
+        <strong>Requirements:</strong>
+        Minimum 3 hours per block • Maximum 9 hours per day • Total 20-40 hours per week
+    </div>
+    {{end}}
+    
+    {{if and $.Submission $.Submission.Schedule (gt $.Submission.Schedule.TotalMinutes 0) (ne $.Submission.Status "Approved")}}
+    <div class="mt-2">
+        {{range .Days}}
+        {{$day := .}}
+        {{if and $.Submission.Schedule.ByDay}}
+            {{$daySchedule := index $.Submission.Schedule.ByDay $day}}
+            {{if and $daySchedule $daySchedule.Intervals (gt (len $daySchedule.Intervals) 0)}}
+            <div style="font-size: 0.8rem; color: #495057; margin-bottom: 0.25rem;">
+                <strong>{{$day}}:</strong>
+                {{range $i, $interval := $daySchedule.Intervals}}
+                {{if $i}}, {{end}}{{printf "%02d:%02d" (div .StartMin 60) (mod .StartMin 60)}}-{{printf "%02d:%02d" (div .EndMin 60) (mod .EndMin 60)}}
+                {{end}}
+            </div>
+            {{end}}
+        {{end}}
+        {{end}}
+    </div>
+    {{end}}
+</div>
+{{end}}

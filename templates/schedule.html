@@ -1,0 +1,382 @@
+{{template "base.html" .}}
+
+{{define "page-title"}}Student Schedule{{end}}
+
+{{define "status-banner"}}
+    {{if .Submission}}
+        {{if eq .Submission.Status "Pending"}}
+            <div class="banner warning">
+                Schedule submitted and pending approval.
+            </div>
+        {{else if eq .Submission.Status "Approved"}}
+            <div class="banner success">
+                Schedule approved! Your schedule is now locked.
+            </div>
+        {{else if eq .Submission.Status "Rejected"}}
+            <div class="banner error">
+                Schedule rejected{{if .Submission.Comment}}: {{.Submission.Comment}}{{end}}
+                <br>Please make changes and resubmit.
+            </div>
+        {{end}}
+    {{end}}
+{{end}}
+
+{{define "content"}}
+
+<!-- Page root carries readonly state; no JS-side templating -->
+<div id="page-root"
+     data-readonly="{{if and .Submission (or (eq .Submission.Status "Approved") (eq .Submission.Status "Pending"))}}true{{else}}false{{end}}">
+
+  <div id="week-view-container">
+  <div id="week-view-loader"
+       hx-get="/week-view"
+       hx-trigger="load"
+       hx-target="#week-view-loader"
+       hx-swap="outerHTML">
+    Loading…
+  </div>
+</div>
+
+
+  <div id="submit-container" class="text-center mt-3">
+    {{if .Submission}}
+        {{$canEdit := or (eq .Submission.Status "Draft") (eq .Submission.Status "Rejected")}}
+        
+        <button 
+            id="submit-btn" 
+            class="btn btn-primary btn-lg"
+            {{if not $canEdit}}disabled{{end}}
+        >
+            {{if eq .Submission.Status "Approved"}}
+                Schedule Locked
+            {{else if eq .Submission.Status "Pending"}}
+                Pending Approval
+            {{else}}
+                Submit Schedule
+            {{end}}
+        </button>
+    {{end}}
+</div>
+
+  <!-- Always present; JS keeps this updated so hx-include works even before edits -->
+  <input type="hidden" id="schedule-data" name="schedule-data" value="{}">
+
+  <!-- Safe JSON from the server (no trailing commas, no inline templating in JS) -->
+  <script id="server-schedule-json" type="application/json">
+{{- if and .Submission .Submission.Schedule .Submission.Schedule.ByDay -}}
+{{ toJson .Submission.Schedule.ByDay }}
+{{- else -}}
+{}
+{{- end -}}
+  </script>
+
+</div> <!-- /#page-root -->
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var isSelecting = false;
+  var startCell = null;
+  var suppressNextClick = false; // prevent click after drag
+  var scheduleData = {};
+
+  var days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+  for (var i = 0; i < days.length; i++) scheduleData[days[i]] = [];
+
+  var grid = document.getElementById('week-view-container');
+
+  function isReadOnly() {
+    // Check both the page root data attribute and individual cell classes
+    var pageRoot = document.getElementById('page-root');
+    if (pageRoot && pageRoot.getAttribute('data-readonly') === 'true') {
+        return true;
+    }
+    
+    // Also check if any cells have read-only class (for dynamic updates)
+    var readOnlyCells = document.querySelectorAll('.time-cell.read-only');
+    return readOnlyCells.length > 0;
+}
+
+
+  function getCellCoords(cell) {
+    var day = cell.getAttribute('data-day');
+    var minute = parseInt(cell.getAttribute('data-minute'), 10);
+    return { day: day, minute: minute };
+  }
+
+  function getCellId(day, minute) {
+    return 'cell-' + day + '-' + minute;
+  }
+
+  function selectRange(startCell, endCell) {
+    var startCoords = getCellCoords(startCell);
+    var endCoords = getCellCoords(endCell);
+
+    if (startCoords.day !== endCoords.day) return;
+
+    var day = startCoords.day;
+    var startMinute = Math.min(startCoords.minute, endCoords.minute);
+    var endMinute = Math.max(startCoords.minute, endCoords.minute) + 10;
+
+    // Determine if all cells are already selected (toggle behavior)
+    var allSelected = true;
+    for (var m = startMinute; m < endMinute; m += 10) {
+      var cell = document.getElementById(getCellId(day, m));
+      if (cell && !cell.classList.contains('selected')) {
+        allSelected = false;
+        break;
+      }
+    }
+
+    for (var mm = startMinute; mm < endMinute; mm += 10) {
+      var c = document.getElementById(getCellId(day, mm));
+      if (!c) continue;
+      if (allSelected) c.classList.remove('selected');
+      else c.classList.add('selected');
+    }
+  }
+
+  function updateScheduleData() {
+    var newScheduleData = {};
+
+    for (var d = 0; d < days.length; d++) {
+      var day = days[d];
+      var dayIntervals = [];
+      var nodes = document.querySelectorAll('.time-cell.selected[data-day="' + day + '"]');
+      var cells = Array.prototype.slice.call(nodes);
+
+      if (cells.length === 0) {
+        newScheduleData[day] = [];
+        continue;
+      }
+
+      // Sort by minute
+      cells.sort(function (a, b) {
+        return parseInt(a.getAttribute('data-minute'), 10) - parseInt(b.getAttribute('data-minute'), 10);
+      });
+
+      // Group contiguous 10-min blocks
+      var currentStart = null;
+      var currentEnd = null;
+
+      for (var iCell = 0; iCell < cells.length; iCell++) {
+        var minute = parseInt(cells[iCell].getAttribute('data-minute'), 10);
+        if (currentStart === null) {
+          currentStart = minute;
+          currentEnd = minute + 10;
+        } else if (minute === currentEnd) {
+          currentEnd = minute + 10;
+        } else {
+          dayIntervals.push({ startMin: currentStart, endMin: currentEnd });
+          currentStart = minute;
+          currentEnd = minute + 10;
+        }
+      }
+
+      if (currentStart !== null) {
+        dayIntervals.push({ startMin: currentStart, endMin: currentEnd });
+      }
+
+      newScheduleData[day] = dayIntervals;
+    }
+
+    scheduleData = newScheduleData;
+    // console.log('Updated schedule data:', scheduleData);
+
+    // Send to server to recalc totals
+    fetch('/save-schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(scheduleData)
+    })
+      .then(function (r) { return r.text(); })
+      .then(function (html) {
+        var container = document.getElementById('week-view-container');
+        if (container) {
+          container.innerHTML = html;
+          // After HTMX/partial render, we need to re-select cells based on scheduleData
+          restoreSelectedCells();
+        }
+      })
+      .catch(function (err) {
+        console.error('Error updating schedule:', err);
+      });
+  }
+
+  function restoreSelectedCells() {
+    var selectedNodes = document.querySelectorAll('.time-cell.selected');
+    for (var i = 0; i < selectedNodes.length; i++) {
+      selectedNodes[i].classList.remove('selected');
+    }
+
+    for (var di = 0; di < days.length; di++) {
+      var day = days[di];
+      var intervals = scheduleData[day] || [];
+      for (var k = 0; k < intervals.length; k++) {
+        var interval = intervals[k];
+        for (var m = interval.startMin; m < interval.endMin; m += 10) {
+          var cell = document.getElementById(getCellId(day, m));
+          if (cell) cell.classList.add('selected');
+        }
+      }
+    }
+  }
+
+  // ---- Event handling (scoped to grid) ----
+  if (grid) {
+    // Start drag
+    grid.addEventListener('mousedown', function (e) {
+      if (isReadOnly()) return;
+      if (e.button !== 0) return; // left-click only
+      var cell = e.target.closest ? e.target.closest('.time-cell') : null;
+      if (!cell || !grid.contains(cell)) return;
+
+      e.preventDefault();
+      isSelecting = true;
+      startCell = cell;
+      grid.classList.add('dragging');
+    });
+
+    // Visual feedback during drag
+    grid.addEventListener('mousemove', function (e) {
+      if (!isSelecting || isReadOnly()) return;
+      var cell = e.target.closest ? e.target.closest('.time-cell') : null;
+      if (!cell || !grid.contains(cell)) return;
+      cell.classList.add('drag-over');
+    });
+
+    // Finish drag
+    grid.addEventListener('mouseup', function (e) {
+      if (!isSelecting || isReadOnly()) return;
+      var cell = e.target.closest ? e.target.closest('.time-cell') : null;
+      isSelecting = false;
+      grid.classList.remove('dragging');
+
+      var drags = grid.querySelectorAll('.time-cell.drag-over');
+      for (var i = 0; i < drags.length; i++) drags[i].classList.remove('drag-over');
+
+      if (cell && startCell) {
+        suppressNextClick = cell !== startCell; // swallow the click that follows a drag
+        selectRange(startCell, cell);
+        updateScheduleData();
+      }
+      startCell = null;
+    });
+
+    // Cancel drag if pointer leaves grid
+    grid.addEventListener('mouseleave', function () {
+      if (!isSelecting) return;
+      isSelecting = false;
+      startCell = null;
+      grid.classList.remove('dragging');
+      var drags = grid.querySelectorAll('.time-cell.drag-over');
+      for (var i = 0; i < drags.length; i++) drags[i].classList.remove('drag-over');
+    });
+
+    // Single-cell toggle (click)
+    grid.addEventListener('click', function (e) {
+      if (isReadOnly()) return;
+      if (isSelecting) return; // safety
+      var cell = e.target.closest ? e.target.closest('.time-cell') : null;
+      if (!cell || !grid.contains(cell)) return;
+
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        return;
+      }
+
+      cell.classList.toggle('selected');
+      updateScheduleData();
+    });
+  }
+
+  // Submit button
+document.addEventListener('click', function (e) {
+    var target = e.target || e.srcElement;
+    if (!target || target.id !== 'submit-btn') return;
+
+    e.preventDefault();
+    console.log('Submitting schedule data:', scheduleData);
+
+    fetch('/submit-schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(scheduleData)
+    })
+      .then(function (r) { return r.text(); })
+      .then(function (html) {
+        var sb = document.getElementById('status-banner');
+        if (sb) sb.innerHTML = html;
+        
+        // Update the button to show "Pending Approval"
+        var submitBtn = document.getElementById('submit-btn');
+        if (submitBtn) {
+          submitBtn.textContent = 'Pending Approval';
+          submitBtn.disabled = true;
+        }
+        
+        // Make the schedule read-only
+        var pageRoot = document.getElementById('page-root');
+        if (pageRoot) {
+          pageRoot.setAttribute('data-readonly', 'true');
+        }
+        
+        // Add read-only class to cells
+        var cells = document.querySelectorAll('.time-cell');
+        for (var i = 0; i < cells.length; i++) {
+          cells[i].classList.add('read-only');
+        }
+        
+        // DON'T reload the page - keep the schedule visible
+        console.log('Schedule submitted, keeping schedule visible');
+      })
+      .catch(function (err) {
+        console.error('Error submitting schedule:', err);
+        var sb = document.getElementById('status-banner');
+        if (sb) {
+          sb.innerHTML = '<div class="banner error">Error submitting schedule. Please try again.</div>';
+        }
+      });
+  });
+
+
+  // Rehydrate after HTMX swaps (the HTML returned may replace the grid)
+  document.addEventListener('htmx:afterSwap', function (e) {
+    if (!e || !e.detail || !e.detail.target) return;
+    if (e.detail.target.id !== 'week-view-container') return;
+    restoreSelectedCells();
+  });
+
+  // ---- Initial load from server JSON (if present) ----
+  try {
+    var jsonEl = document.getElementById('server-schedule-json');
+    if (jsonEl && jsonEl.textContent) {
+      var raw = jsonEl.textContent.trim();
+      if (raw.length > 0) {
+        var serverSchedule = JSON.parse(raw);
+        if (serverSchedule && typeof serverSchedule === 'object') {
+          for (var di = 0; di < days.length; di++) {
+            var day = days[di];
+            var intervals = serverSchedule[day] || [];
+            // Normalize (ensure {startMin,endMin})
+            scheduleData[day] = [];
+            for (var j = 0; j < intervals.length; j++) {
+              var iv = intervals[j] || {};
+              var s = parseInt(iv.startMin, 10);
+              var e = parseInt(iv.endMin, 10);
+              if (!isNaN(s) && !isNaN(e)) {
+                scheduleData[day].push({ startMin: s, endMin: e });
+              }
+            }
+          }
+          restoreSelectedCells();
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Could not parse server schedule JSON:', err);
+  }
+});
+</script>
+
+
+{{end}}

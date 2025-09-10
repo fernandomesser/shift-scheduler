@@ -1,0 +1,185 @@
+{{template "base.html" .}}
+
+{{define "page-title"}}Admin Dashboard{{end}}
+
+{{define "content"}}
+<div class="admin-dashboard">
+    <h2 class="mb-3">Student Schedule Submissions</h2>
+    
+    {{range $username, $submission := .Submissions}}
+    <div class="submission-card">
+        <div class="submission-header">
+            <div class="submission-info">
+                <h4 style="margin-bottom: 0.5rem;">
+                    {{$username}}
+                    {{/* Cast typed enum to string once, then use it */}}
+                    {{ $status := printf "%s" $submission.Status }}
+                    <span class="status-badge {{lower $status}}">{{$status}}</span>
+                </h4>
+                <div style="font-size: 0.9rem; color: #6c757d;">
+                    <strong>Weekly Total:</strong> 
+                    {{if $submission.Schedule}}
+                        {{call $.FormatDuration $submission.Schedule.TotalMinutes}}
+                    {{else}}
+                        0h
+                    {{end}}
+                    {{if $submission.Comment}}
+                    <br><strong>Comment:</strong> {{$submission.Comment}}
+                    {{end}}
+                    <br><strong>Last Updated:</strong> {{$submission.LastUpdate.Format "Jan 2, 2006 at 3:04 PM"}}
+                </div>
+            </div>
+            
+            <div class="submission-actions">
+                {{/* Pending */}}
+                {{if eq $submission.Status $.StatusPending}}
+                    <button 
+                        class="btn btn-success btn-sm"
+                        hx-post="/approve"
+                        hx-vals='{"student": "{{$username}}"}'
+                        hx-target="body"
+                        hx-confirm="Approve this schedule?">
+                        Approve
+                    </button>
+                    
+                    <button 
+                        class="btn btn-danger btn-sm"
+                        onclick="showRejectForm('{{$username}}')">
+                        Reject
+                    </button>
+
+                {{/* Approved */}}
+                {{else if eq $submission.Status $.StatusApproved}}
+                    <button 
+                        class="btn btn-secondary btn-sm"
+                        hx-post="/reset"
+                        hx-vals='{"student": "{{$username}}"}'
+                        hx-target="body"
+                        hx-confirm="Reset this schedule to draft? This will allow the student to edit again.">
+                        Reset to Draft
+                    </button>
+
+                {{/* Rejected */}}
+                {{else if eq $submission.Status $.StatusRejected}}
+                    <button 
+                        class="btn btn-success btn-sm"
+                        hx-post="/approve"
+                        hx-vals='{"student": "{{$username}}"}'
+                        hx-target="body"
+                        hx-confirm="Approve this schedule?">
+                        Approve
+                    </button>
+                    
+                    <button 
+                        class="btn btn-secondary btn-sm"
+                        hx-post="/reset"
+                        hx-vals='{"student": "{{$username}}"}'
+                        hx-target="body"
+                        hx-confirm="Reset this schedule to draft?">
+                        Reset to Draft
+                    </button>
+
+                {{/* Draft: show buttons only if there is a saved schedule (optional) */}}
+                {{else if and (eq $submission.Status $.StatusDraft) $submission.Schedule (gt $submission.Schedule.TotalMinutes 0)}}
+                    <button 
+                        class="btn btn-success btn-sm"
+                        hx-post="/approve"
+                        hx-vals='{"student": "{{$username}}"}'
+                        hx-target="body"
+                        hx-confirm="Approve this schedule?">
+                        Approve
+                    </button>
+                    
+                    <button 
+                        class="btn btn-danger btn-sm"
+                        onclick="showRejectForm('{{$username}}')">
+                        Reject
+                    </button>
+
+                {{/* Plain Draft */}}
+                {{else}}
+                    <span style="color: #6c757d; font-style: italic;">Waiting for submission</span>
+                {{end}}
+            </div>
+        </div>
+        
+        {{if and $submission.Schedule $submission.Schedule.ByDay (gt $submission.Schedule.TotalMinutes 0)}}
+        <div class="mt-3">
+            <h5 style="font-size: 0.9rem; margin-bottom: 0.5rem; color: #495057;">Schedule Details:</h5>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem; font-size: 0.8rem;">
+                {{$days := $.Days}}
+                {{range $days}}
+                {{$day := .}}
+                {{if $submission.Schedule.ByDay}}
+                    {{$daySchedule := index $submission.Schedule.ByDay $day}}
+                    {{if and $daySchedule (gt $daySchedule.Minutes 0)}}
+                    <div style="background: #f8f9fa; padding: 0.5rem; border-radius: 0.25rem;">
+                        <strong>{{$day}}</strong><br>
+                        {{call $.FormatDuration $daySchedule.Minutes}}<br>
+                        {{if $daySchedule.Intervals}}
+                        {{range $i, $interval := $daySchedule.Intervals}}
+                        {{if $i}}<br>{{end}}{{printf "%02d:%02d" (div .StartMin 60) (mod .StartMin 60)}}-{{printf "%02d:%02d" (div .EndMin 60) (mod .EndMin 60)}}
+                        {{end}}
+                        {{end}}
+                    </div>
+                    {{end}}
+                {{end}}
+                {{end}}
+            </div>
+        </div>
+        {{end}}
+        
+        <!-- Hidden reject form for this student -->
+        <div id="reject-form-{{$username}}" class="mt-3 d-none">
+            <form hx-post="/reject" hx-target="body">
+                <input type="hidden" name="student" value="{{$username}}">
+                <div class="form-group">
+                    <label for="comment-{{$username}}">Rejection Reason (optional):</label>
+                    <textarea 
+                        id="comment-{{$username}}" 
+                        name="comment" 
+                        placeholder="Explain why this schedule is being rejected."
+                        style="min-height: 60px;"></textarea>
+                </div>
+                <div class="d-flex" style="gap: 0.5rem;">
+                    <button type="submit" class="btn btn-danger btn-sm">Submit Rejection</button>
+                    <button type="button" class="btn btn-secondary btn-sm" onclick="hideRejectForm('{{$username}}')">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    {{end}}
+    
+    {{if not .Submissions}}
+    <div class="text-center" style="padding: 2rem; color: #6c757d;">
+        No student submissions found.
+    </div>
+    {{end}}
+</div>
+
+<script>
+function showRejectForm(username) {
+    const form = document.getElementById(`reject-form-${username}`);
+    form.classList.remove('d-none');
+    document.getElementById(`comment-${username}`).focus();
+}
+
+function hideRejectForm(username) {
+    const form = document.getElementById(`reject-form-${username}`);
+    form.classList.add('d-none');
+    document.getElementById(`comment-${username}`).value = '';
+}
+
+// Auto-refresh admin view periodically (no-op if a form is open)
+setInterval(function() {
+    const visibleForms = document.querySelectorAll('[id^="reject-form-"]:not(.d-none)');
+    if (visibleForms.length === 0) {
+        htmx.trigger('body', 'refreshAdmin');
+    }
+}, 30000);
+
+document.body.addEventListener('refreshAdmin', function() {
+    htmx.ajax('GET', '/admin', {target: 'body'});
+});
+</script>
+{{end}}

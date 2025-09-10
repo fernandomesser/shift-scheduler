@@ -1,0 +1,17 @@
+{{ define "login.html" }}
+  {{ template "base" . }}
+{{ end }}
+
+{{ define "content" }}
+  <h4>Login</h4>
+  <form method="post" action="/login" class="tight">
+    <label>User</label>
+    <select name="username" required>
+      <option value="">-- choose --</option>
+      <option value="student1">student1 (student)</option>
+      <option value="admin1">admin1 (admin)</option>
+    </select>
+    <button type="submit">Login</button>
+  </form>
+  <p class="muted">No passwords. Roles are hardcoded for demo.</p>
+{{ end }}

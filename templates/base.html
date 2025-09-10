@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{block "title" .}}Shift Scheduler{{end}}</title>
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            line-height: 1.5;
+            color: #333;
+            background-color: #f8f9fa;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        header {
+            background: white;
+            border-bottom: 1px solid #dee2e6;
+            padding: 1rem 0;
+            margin-bottom: 2rem;
+        }
+
+        .header-content {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        h1 {
+            color: #495057;
+            font-size: 1.75rem;
+            font-weight: 600;
+        }
+
+        .user-info {
+            font-size: 0.9rem;
+            color: #6c757d;
+        }
+
+        .role-badge {
+            display: inline-block;
+            padding: 0.25rem 0.75rem;
+            background: #007bff;
+            color: white;
+            border-radius: 1rem;
+            font-size: 0.8rem;
+            font-weight: 500;
+            margin-left: 0.5rem;
+        }
+
+        .role-badge.admin {
+            background: #dc3545;
+        }
+
+        /* Banner Styles */
+        .banner {
+            padding: 1rem;
+            margin-bottom: 1rem;
+            border-radius: 0.375rem;
+            font-weight: 500;
+        }
+
+        .banner.success {
+            background-color: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .banner.error {
+            background-color: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f1aeb5;
+        }
+
+        .banner.warning {
+            background-color: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+
+        .banner.info {
+            background-color: #cce7ff;
+            color: #004085;
+            border: 1px solid #b3d7ff;
+        }
+
+        /* Button Styles */
+        .btn {
+            display: inline-block;
+            padding: 0.5rem 1rem;
+            font-size: 0.9rem;
+            font-weight: 500;
+            text-align: center;
+            text-decoration: none;
+            border: 1px solid transparent;
+            border-radius: 0.375rem;
+            cursor: pointer;
+            transition: all 0.15s ease-in-out;
+        }
+
+        .btn:focus {
+            outline: 2px solid #007bff;
+            outline-offset: 2px;
+        }
+
+        .btn-primary {
+            color: white;
+            background-color: #007bff;
+            border-color: #007bff;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background-color: #0056b3;
+            border-color: #0056b3;
+        }
+
+        .btn-success {
+            color: white;
+            background-color: #28a745;
+            border-color: #28a745;
+        }
+
+        .btn-success:hover:not(:disabled) {
+            background-color: #1e7e34;
+            border-color: #1e7e34;
+        }
+
+        .btn-danger {
+            color: white;
+            background-color: #dc3545;
+            border-color: #dc3545;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background-color: #c82333;
+            border-color: #bd2130;
+        }
+
+        .btn-secondary {
+            color: #495057;
+            background-color: #6c757d;
+            border-color: #6c757d;
+            color: white;
+        }
+
+        .btn-secondary:hover:not(:disabled) {
+            background-color: #5a6268;
+            border-color: #545b62;
+        }
+
+        .btn:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .btn-sm {
+            padding: 0.25rem 0.5rem;
+            font-size: 0.8rem;
+        }
+
+        /* Form Styles */
+        .form-group {
+            margin-bottom: 1rem;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 0.25rem;
+            font-weight: 500;
+            color: #495057;
+        }
+
+        input, textarea {
+            display: block;
+            width: 100%;
+            padding: 0.5rem;
+            font-size: 0.9rem;
+            border: 1px solid #ced4da;
+            border-radius: 0.375rem;
+            transition: border-color 0.15s ease-in-out;
+        }
+
+        input:focus, textarea:focus {
+            outline: none;
+            border-color: #007bff;
+            box-shadow: 0 0 0 0.2rem rgba(0, 123, 255, 0.25);
+        }
+
+        textarea {
+            resize: vertical;
+            min-height: 80px;
+        }
+
+        /* Schedule Grid Styles */
+        .schedule-container {
+            background: white;
+            border-radius: 0.5rem;
+            padding: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 1.5rem;
+        }
+
+        .schedule-grid {
+            display: grid;
+            grid-template-columns: 80px repeat(60, 1fr);
+            gap: 1px;
+            background-color: #dee2e6;
+            border: 1px solid #dee2e6;
+            border-radius: 0.375rem;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        .time-header {
+            background: #f8f9fa;
+            padding: 0.5rem 0.25rem;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-align: center;
+            border-right: 2px solid #dee2e6;
+        }
+
+        .day-label {
+            background: #e9ecef;
+            padding: 0.75rem 0.5rem;
+            font-weight: 600;
+            text-align: left;
+            display: flex;
+            align-items: center;
+        }
+
+        .time-cell {
+            background: white;
+            height: 40px;
+            cursor: pointer;
+            border: 1px solid transparent;
+            transition: background-color 0.1s ease;
+            position: relative;
+        }
+
+        .time-cell:hover {
+            background-color: #e3f2fd;
+        }
+
+        .time-cell.selected {
+            background-color: #007bff;
+        }
+
+        .time-cell.hour-start {
+            border-left: 2px solid #007bff;
+        }
+
+        .time-cell.read-only {
+            cursor: not-allowed;
+        }
+
+        .time-cell.read-only:hover {
+            background-color: white;
+        }
+
+        .time-cell.read-only.selected {
+            background-color: #6c757d;
+        }
+
+        /* Totals */
+        .totals {
+            background: white;
+            border-radius: 0.5rem;
+            padding: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+            margin-bottom: 1.5rem;
+        }
+
+        .totals h3 {
+            margin-bottom: 1rem;
+            color: #495057;
+        }
+
+        .totals-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 1rem;
+        }
+
+        .total-item {
+            text-align: center;
+            padding: 1rem;
+            background: #f8f9fa;
+            border-radius: 0.375rem;
+        }
+
+        .total-label {
+            font-size: 0.8rem;
+            color: #6c757d;
+            margin-bottom: 0.25rem;
+        }
+
+        .total-value {
+            font-size: 1.25rem;
+            font-weight: 600;
+            color: #495057;
+        }
+
+        .total-item.weekly {
+            background: #e7f3ff;
+            border: 1px solid #007bff;
+        }
+
+        .total-item.weekly .total-value {
+            color: #007bff;
+        }
+
+        /* Admin Dashboard */
+        .admin-dashboard {
+            background: white;
+            border-radius: 0.5rem;
+            padding: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        .submission-card {
+            border: 1px solid #dee2e6;
+            border-radius: 0.375rem;
+            padding: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        .submission-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.5rem;
+        }
+
+        .submission-info {
+            flex: 1;
+        }
+
+        .submission-actions {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 0.25rem 0.5rem;
+            font-size: 0.75rem;
+            font-weight: 500;
+            border-radius: 1rem;
+        }
+
+        .status-badge.draft {
+            background: #6c757d;
+            color: white;
+        }
+
+        .status-badge.pending {
+            background: #ffc107;
+            color: #212529;
+        }
+
+        .status-badge.approved {
+            background: #28a745;
+            color: white;
+        }
+
+        .status-badge.rejected {
+            background: #dc3545;
+            color: white;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .container {
+                padding: 10px;
+            }
+            
+            .schedule-grid {
+                grid-template-columns: 60px repeat(60, 8px);
+                font-size: 0.7rem;
+            }
+            
+            .time-cell {
+                height: 30px;
+            }
+            
+            .totals-grid {
+                grid-template-columns: repeat(3, 1fr);
+                gap: 0.5rem;
+            }
+        }
+
+        /* Utility classes */
+        .mt-1 { margin-top: 0.25rem; }
+        .mt-2 { margin-top: 0.5rem; }
+        .mt-3 { margin-top: 1rem; }
+        .mb-1 { margin-bottom: 0.25rem; }
+        .mb-2 { margin-bottom: 0.5rem; }
+        .mb-3 { margin-bottom: 1rem; }
+        
+        .text-center { text-align: center; }
+        .text-left { text-align: left; }
+        .text-right { text-align: right; }
+        
+        .d-none { display: none; }
+        .d-block { display: block; }
+        .d-flex { display: flex; }
+        
+        .justify-between { justify-content: space-between; }
+        .align-center { align-items: center; }
+        
+        .w-100 { width: 100%; }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="container">
+            <div class="header-content">
+                <h1>{{block "page-title" .}}Shift Scheduler{{end}}</h1>
+                {{if .User}}
+                <div class="user-info">
+                    Welcome, <strong>{{.User}}</strong>
+                    <span class="role-badge {{.Role}}">{{.Role}}</span>
+                    {{if eq .Role "admin"}}
+                        <a href="/schedule" class="btn btn-sm btn-secondary mt-1">Switch to Student</a>
+                    {{else}}
+                        <a href="/admin" class="btn btn-sm btn-secondary mt-1">Switch to Admin</a>
+                    {{end}}
+                </div>
+                {{end}}
+            </div>
+        </div>
+    </header>
+
+    <div class="container">
+        <div id="status-banner">
+            {{block "status-banner" .}}{{end}}
+        </div>
+        
+        {{block "content" .}}{{end}}
+    </div>
+
+    <script>
+        // Global HTMX configuration
+        htmx.config.defaultSwapStyle = 'outerHTML';
+        htmx.config.defaultSwapDelay = 0;
+    </script>
+</body>
+</html>
